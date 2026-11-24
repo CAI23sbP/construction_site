@@ -1,0 +1,17 @@
+[package]
+version = "0.1.0"
+category = "isaaclab"
+readme  = "README.md"
+
+title = "Construction Site"
+author = "CAI Lab"
+maintainer = "CAI Lab"
+description = "Procedural 10m x 10m outdoor construction site scene for Isaac Lab"
+keywords = ["construction", "scene", "isaaclab"]
+
+[dependencies]
+"isaaclab" = {}
+"isaaclab_assets" = {}
+
+[[python.module]]
+name = "construction_site"

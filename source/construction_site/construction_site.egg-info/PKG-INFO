@@ -1,0 +1,21 @@
+Metadata-Version: 2.4
+Name: construction_site
+Version: 0.1.0
+Summary: Procedural 10m x 10m outdoor construction site scene for Isaac Lab
+Author: CAI Lab
+Maintainer: CAI Lab
+License: BSD-3-Clause
+Keywords: construction,scene,isaaclab
+Classifier: Natural Language :: English
+Classifier: Programming Language :: Python :: 3.10
+Classifier: Isaac Sim :: 4.5.0
+Requires-Python: >=3.10
+Requires-Dist: toml
+Dynamic: author
+Dynamic: classifier
+Dynamic: keywords
+Dynamic: license
+Dynamic: maintainer
+Dynamic: requires-dist
+Dynamic: requires-python
+Dynamic: summary
