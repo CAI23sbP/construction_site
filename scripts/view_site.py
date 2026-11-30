@@ -20,6 +20,10 @@ parser.add_argument("--num_envs", type=int, default=1)
 parser.add_argument("--dynamic_clutter", action="store_true", help="Make cones and drums dynamic.")
 parser.add_argument("--no_people", action="store_true", help="Do not spawn the animated workers.")
 parser.add_argument("--export", nargs="?", const="", default=None, help="Export the site to USD and exit.")
+parser.add_argument("--physics_hz", type=float, default=60.0, help="Physics rate (one render per displayed frame).")
+parser.add_argument("--max_substeps", type=int, default=4,
+                    help="Max physics steps per rendered frame when rendering cannot keep up with real time.")
+parser.add_argument("--no_realtime", action="store_true", help="Run as fast as possible instead of real time.")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 if not args_cli.no_people and args_cli.export is None:
@@ -32,6 +36,7 @@ app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 
 import os
+import time
 
 import omni.usd
 
@@ -43,7 +48,7 @@ from construction_site.scenes import ConstructionSiteSceneCfg
 
 
 def main():
-    sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1 / 120))
+    sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1.0 / args_cli.physics_hz))
     sim.set_camera_view(eye=(38.0, -42.0, 30.0), target=(2.0, 2.0, 4.0))
 
     scene_cfg = ConstructionSiteSceneCfg(num_envs=args_cli.num_envs)
@@ -73,13 +78,35 @@ def main():
     if people is not None and not args_cli.headless:
         people.build_ui()
 
+    # Real-time paced loop. Rendering (~10 ms/frame) dominates; a physics-only step costs ~2 ms. So each displayed
+    # frame renders once, and when rendering falls behind real time, extra render-free physics steps catch up
+    # (up to --max_substeps). When ahead, sleep so the crane / people move at their true speed.
+    dt = sim.get_physics_dt()
+    sim_t, wall0 = 0.0, time.perf_counter()
+    stat_t, stat_frames, stat_steps, stat_sim = time.perf_counter(), 0, 0, 0.0
     while simulation_app.is_running():
-        scene.write_data_to_sim()  # zero wheel velocity targets keep the Jackal parked
-        sim.step()
-        scene.update(sim.get_physics_dt())
-        crane.update(sim.get_physics_dt())
-        if people is not None:
-            people.update(sim.get_physics_dt())
+        lag = time.perf_counter() - wall0 - sim_t
+        if lag > 0.5:  # paused / stalled (e.g. timeline stopped, window dragged): resync instead of fast-forwarding
+            wall0 += lag
+            lag = 0.0
+        n = 1 if args_cli.no_realtime else max(1, min(args_cli.max_substeps, int(lag / dt) + 1))
+        for k in range(n):
+            scene.write_data_to_sim()  # zero wheel velocity targets keep the Jackal parked
+            sim.step(render=(k == n - 1))
+            scene.update(dt)
+            crane.update(dt)
+            if people is not None:
+                people.update(dt)
+            sim_t += dt
+        stat_frames, stat_steps, stat_sim = stat_frames + 1, stat_steps + n, stat_sim + n * dt
+        now = time.perf_counter()
+        if now - stat_t >= 10.0:
+            print(f"[INFO] {stat_frames / (now - stat_t):5.1f} FPS | {stat_sim / (now - stat_t):4.2f}x real time | "
+                  f"{stat_steps / stat_frames:3.1f} physics steps/frame", flush=True)
+            stat_t, stat_frames, stat_steps, stat_sim = now, 0, 0, 0.0
+        ahead = sim_t - (time.perf_counter() - wall0)
+        if ahead > 0 and not args_cli.no_realtime:
+            time.sleep(ahead)
 
 
 if __name__ == "__main__":
