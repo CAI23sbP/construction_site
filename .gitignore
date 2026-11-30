@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.egg-info/
+# generated at runtime / large renders (re-create with scripts/record_tour.py)
+media/
+source/construction_site/data/people_commands.txt

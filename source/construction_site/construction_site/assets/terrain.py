@@ -1,4 +1,4 @@
-"""Height field for the 30 m x 30 m site: flat street / building pads, rough redevelopment lots.
+"""Height field for the 50 m x 50 m area: flat streets / building pads, rough site ground and vacant lots.
 
 All functions work on scalars and numpy arrays alike (site-local metres, ground reference z = 0).
 """
@@ -7,32 +7,47 @@ from __future__ import annotations
 
 import numpy as np
 
-HALF = 15.0
+HALF = 25.0
+
+# site fence rectangle (inside = active construction area)
+SITE = (-10.9, 19.0, -6.8, 19.5)
 
 # (x0, x1, y0, y1, blend) areas forced flat at z = 0 (smoothly blended over `blend` metres)
 FLAT_ZONES = [
-    (-15.0, 15.0, -15.0, -6.8, 0.6),  # main road + sidewalk
-    (-15.0, -10.9, -15.0, 15.0, 0.6),  # west alley
+    (-25.0, 25.0, -25.0, -6.8, 0.6),  # main road, both sidewalks, shop row across the street
+    (-25.0, -10.9, -25.0, 13.0, 0.6),  # west alley + houses along it
+    (-15.0, -10.9, 13.0, 25.0, 0.6),  # alley north end
     (-7.4, 7.0, -3.2, 9.0, 1.5),  # villa pad incl. scaffolding ring
     (-10.9, -7.0, -2.0, 10.0, 1.0),  # site office / hoist yard
-    (6.6, 10.2, -3.0, 9.5, 1.0),  # east material yard
-    (-10.9, 10.2, -6.8, -4.6, 1.2),  # gate apron / front yard strip
-    (10.4, 15.0, -6.8, -2.4, 1.0),  # informal dirt-lot parking
+    (6.6, 19.0, -6.8, 9.5, 1.0),  # east material yard, crane base, heavy-vehicle gate
+    (-10.9, 19.0, -6.8, -4.6, 1.2),  # gate apron / front yard strip
+    (11.5, 19.0, 9.0, 19.5, 1.0),  # rebar yard + haul road along the east fence
     (5.0, 9.5, 10.6, 13.6, 1.0),  # excavator stand
+    (3.0, 13.0, 14.6, 18.6, 1.0),  # dump-truck loading stand
+    (19.0, 25.0, -6.8, -0.8, 1.0),  # informal dirt-lot parking (east, by the street)
+    (19.0, 25.0, 9.0, 16.5, 0.8),  # east house pad
+    (-9.0, 1.0, 19.5, 25.0, 0.8),  # north house pad
 ]
 
-# (x, y, height, sigma): soil mounds (+) and dug pits (-) on the demolished lots / inside the site
+# rough, un-built vacant lots outside the fence (x0, x1, y0, y1)
+ROUGH_LOTS = [
+    (-25.0, -15.0, 13.0, 25.0),  # half-demolished house plot (north-west)
+    (1.0, 13.5, 19.5, 25.0),  # north vacant lot
+    (13.5, 25.0, 16.5, 25.0),  # north-east corner lot
+    (19.0, 25.0, -0.8, 9.0),  # east vacant lot
+]
+
+# (x, y, height, sigma): soil mounds (+) and dug pits (-)
 MOUNDS = [
-    (12.6, 12.4, 1.7, 1.9),
     (-6.0, 12.8, 1.1, 1.8),
-    (13.0, 4.0, 0.9, 1.6),
     (1.0, 13.2, 0.6, 1.3),
-    (12.6, -0.4, 0.5, 1.0),
+    (-3.5, 16.8, 1.3, 1.6),  # topsoil stockpile
     (3.4, 12.0, -0.8, 1.1),  # excavation pit next to the excavator
+    (8.5, 22.4, 1.1, 1.5),
+    (22.4, 22.0, 1.3, 1.4),
+    (22.0, 4.2, 0.6, 1.1),
+    (-20.5, 21.5, 0.7, 1.3),
 ]
-
-# site fence rectangle (inside = active construction area)
-SITE = (-10.9, 10.2, -6.8, 10.0)
 
 
 def _smoothstep(e0, e1, x):
@@ -73,7 +88,10 @@ def height(x, y):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
     inside = _rect_mask(x, y, *SITE, 1.5)
-    amp = 0.08 * inside + 0.30 * (1.0 - inside)
+    rough = np.zeros_like(x)
+    for x0, x1, y0, y1 in ROUGH_LOTS:
+        rough = np.maximum(rough, _rect_mask(x, y, x0, x1, y0, y1, 1.0))
+    amp = 0.08 * inside + 0.30 * rough * (1.0 - inside)
     h = amp * _noise(x, y, seed=3) + 0.025 * _noise(x * 3.1, y * 3.1, seed=7)
     for mx, my, mh, ms in MOUNDS:
         h = h + mh * np.exp(-((x - mx) ** 2 + (y - my) ** 2) / (2 * ms * ms))
@@ -108,7 +126,7 @@ def vertex_colors(x, y, h):
     base = base * (1.0 - dry_w[:, None]) + dry[None, :] * dry_w[:, None]
     weed_w = np.clip((n2 - 0.25) * 2.5, 0.0, 0.8) * (1.0 - inside) * (1.0 - np.clip(h, 0, 1))
     base = base * (1.0 - weed_w[:, None]) + weeds[None, :] * weed_w[:, None]
-    park = _rect_mask(x, y, 10.6, 15.0, -6.8, -2.6, 0.6)
+    park = _rect_mask(x, y, 19.4, 25.0, -6.8, -1.0, 0.6)
     base = base * (1.0 - park[:, None]) + gravel[None, :] * park[:, None] * (1.0 + 0.08 * n1[:, None])
     # display colours are shown unlit-ish bright under the dome light; keep them dark-ish
     return np.clip(base * 0.62, 0.0, 1.0)
