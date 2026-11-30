@@ -41,14 +41,22 @@ python ~/construction_site/scripts/check_site.py --out /tmp/check    # prims, la
 python ~/construction_site/scripts/preview_assets.py --module construction_site.assets.vehicles --out /tmp/prev
 ```
 
+`view_site.py` runs **real-time paced**: physics at `--physics_hz` (60), one render per displayed frame;
+extra render-free physics steps catch up when rendering lags (`--max_substeps`); it sleeps when ahead
+(`--no_realtime` disables this). It prints FPS / real-time factor every 10 s.
+`scripts/bench_render.py` measures frame cost for a given `--dt` / `--render_interval` / `--rendering_mode`.
+
 Measured on an RTX 5000 Ada laptop GPU (16 GB):
+render ≈ 10.5 ms/frame and a physics-only step ≈ 2 ms. RTX `performance` mode barely changes this.
+The GUI runs at 52–60 FPS at 1.00x real time. Before this change, every 1/120 s physics step was
+rendered, which ran at about 0.8x real time.
 
 | Item | Measured |
 |---|---|
 | Build time | about 11 s |
 | Peak VRAM | about 7.5 GB |
 | Peak RAM | about 6.7 GB |
-| Simulation speed | about 1.5x real time, rendering every step at 60 Hz |
+| Headless speed | about 1.5x real time (60 Hz physics, render every step) |
 
 ## Use in your env
 ```python
