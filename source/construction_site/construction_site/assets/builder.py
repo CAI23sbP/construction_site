@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import isaacsim.core.utils.prims as prim_utils
 from pxr import Gf, Sdf, UsdShade
 
@@ -78,6 +79,19 @@ MATERIALS = {
     "taillight": ((0.65, 0.04, 0.03), 0.2, 0.0),
     "mixer_drum": ((0.92, 0.48, 0.10), 0.5, 0.2),
 }
+
+
+def _merge_extra_materials():
+    from . import materials_buildings, materials_props, materials_site, materials_vehicles
+
+    for mod in (materials_vehicles, materials_buildings, materials_props, materials_site):
+        for name, spec in mod.MATERIALS.items():
+            if name in MATERIALS and MATERIALS[name] != spec:
+                raise ValueError(f"material '{name}' defined twice ({mod.__name__})")
+            MATERIALS[name] = spec
+
+
+_merge_extra_materials()
 
 
 def quat_from_euler(roll: float = 0.0, pitch: float = 0.0, yaw: float = 0.0) -> tuple[float, float, float, float]:
@@ -175,6 +189,16 @@ class SiteBuilder:
         cfg = sim_utils.SphereCfg(radius=radius, collision_props=self._collision(collide))
         return self._spawn(parent, name, cfg, pos, (1.0, 0.0, 0.0, 0.0), material, collide)
 
+    # -- mesh batches ------------------------------------------------------
+
+    def batch(self, parent, material, name=None, collide=True, approx="none") -> "MeshBatch":
+        """Single-material mesh batch under ``parent`` (call ``.build()`` when done)."""
+        return MeshBatch(self, parent, name or f"mesh_{material}", material, collide, approx)
+
+    def batches(self, parent, name="mesh", collide=True, approx="none") -> "Batches":
+        """Per-material mesh batches; use as a context manager to build automatically."""
+        return Batches(self, parent, name, collide, approx)
+
     # -- composite helpers -------------------------------------------------
 
     @staticmethod
@@ -238,3 +262,207 @@ class SiteBuilder:
                 place(a0, a1, sill, head, glass, thick=0.04)
             cursor = a1
         place(cursor, total, 0.0, height, material)
+
+
+# ---------------------------------------------------------------------------
+# Mesh batching: many primitive parts -> one UsdGeom.Mesh per material
+# ---------------------------------------------------------------------------
+
+
+def _rot_matrix(roll=0.0, pitch=0.0, yaw=0.0):
+    w, x, y, z = quat_from_euler(roll, pitch, yaw)
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+
+
+_AXIS_ROT = {
+    "Z": np.eye(3),
+    "X": np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]),  # local z -> x
+    "Y": np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]),  # local z -> y
+}
+
+
+class MeshBatch:
+    """Accumulates primitive parts (in the parent's local frame) into a single mesh with one material.
+
+    Use it for detail geometry: hundreds of parts cost one prim instead of hundreds. ``collide`` adds a static
+    triangle-mesh collider (``approx="none"``); use ``approx="convexHull"`` inside dynamic rigid bodies or
+    ``collide=False`` for purely visual parts.
+    """
+
+    def __init__(self, builder: "SiteBuilder", parent: str, name: str, material: str, collide=True, approx="none"):
+        self.b, self.parent, self.name, self.material = builder, parent, name, material
+        self.collide, self.approx = collide, approx
+        self._pts: list[np.ndarray] = []
+        self._faces: list[list[int]] = []
+        self._normals: list[np.ndarray] = []  # one per face-vertex
+        self._n = 0
+
+    def __len__(self):
+        return len(self._faces)
+
+    # -- low level -------------------------------------------------------
+    def _add(self, verts, faces, normals, R, t):
+        """verts (N,3) local; faces list of index lists; normals list of (len(face),3) arrays (local)."""
+        verts = np.asarray(verts, dtype=float) @ R.T + np.asarray(t, dtype=float)
+        self._pts.append(verts)
+        for f, nrm in zip(faces, normals):
+            self._faces.append([i + self._n for i in f])
+            self._normals.append(np.asarray(nrm, dtype=float) @ R.T)
+        self._n += len(verts)
+
+    @staticmethod
+    def _R(yaw, pitch, roll, axis="Z"):
+        return _rot_matrix(roll, pitch, yaw) @ _AXIS_ROT[axis]
+
+    def mesh(self, verts, faces, pos=(0, 0, 0), yaw=0.0, pitch=0.0, roll=0.0):
+        """Raw polygons with flat shading."""
+        verts = np.asarray(verts, dtype=float)
+        normals = []
+        for f in faces:
+            p = verts[f]
+            n = np.cross(p[1] - p[0], p[2] - p[0])
+            ln = np.linalg.norm(n)
+            n = n / ln if ln > 1e-12 else np.array([0.0, 0.0, 1.0])
+            normals.append(np.tile(n, (len(f), 1)))
+        self._add(verts, faces, normals, self._R(yaw, pitch, roll), pos)
+
+    # -- primitives ------------------------------------------------------
+    def box(self, size, pos, yaw=0.0, pitch=0.0, roll=0.0):
+        sx, sy, sz = (s / 2 for s in size)
+        v = np.array([[-sx, -sy, -sz], [sx, -sy, -sz], [sx, sy, -sz], [-sx, sy, -sz],
+                      [-sx, -sy, sz], [sx, -sy, sz], [sx, sy, sz], [-sx, sy, sz]])
+        faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]]
+        nrm = [(0, 0, -1), (0, 0, 1), (0, -1, 0), (0, 1, 0), (1, 0, 0), (-1, 0, 0)]
+        self._add(v, faces, [np.tile(n, (4, 1)) for n in nrm], self._R(yaw, pitch, roll), pos)
+
+    def frustum(self, r0, r1, height, pos, axis="Z", yaw=0.0, pitch=0.0, roll=0.0, segments=16, caps=True,
+                sx=1.0, sy=1.0):
+        """Truncated cone along local ``axis`` centred at ``pos`` (r0 at -h/2, r1 at +h/2); sx/sy squash it."""
+        n = max(3, int(segments))
+        a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        c, s = np.cos(a) * sx, np.sin(a) * sy
+        h = height / 2
+        bot = np.stack([r0 * c, r0 * s, np.full(n, -h)], 1)
+        top = np.stack([r1 * c, r1 * s, np.full(n, h)], 1)
+        verts = np.concatenate([bot, top])
+        slope = (r0 - r1) / height if height > 1e-9 else 0.0
+        side_n = np.stack([np.cos(a) / sx, np.sin(a) / sy, np.full(n, slope)], 1)
+        side_n /= np.linalg.norm(side_n, axis=1, keepdims=True)
+        faces, normals = [], []
+        for i in range(n):
+            j = (i + 1) % n
+            if r1 < 1e-9:
+                faces.append([i, j, n + i])
+                normals.append(np.stack([side_n[i], side_n[j], (side_n[i] + side_n[j]) / 2]))
+            else:
+                faces.append([i, j, n + j, n + i])
+                normals.append(np.stack([side_n[i], side_n[j], side_n[j], side_n[i]]))
+        if caps:
+            if r0 > 1e-9:
+                faces.append(list(range(n - 1, -1, -1)))
+                normals.append(np.tile((0, 0, -1), (n, 1)))
+            if r1 > 1e-9:
+                faces.append(list(range(n, 2 * n)))
+                normals.append(np.tile((0, 0, 1), (n, 1)))
+        self._add(verts, faces, normals, self._R(yaw, pitch, roll, axis), pos)
+
+    def cyl(self, radius, height, pos, axis="Z", yaw=0.0, pitch=0.0, roll=0.0, segments=16, caps=True):
+        self.frustum(radius, radius, height, pos, axis, yaw, pitch, roll, segments, caps)
+
+    def cone(self, radius, height, pos, axis="Z", yaw=0.0, pitch=0.0, roll=0.0, segments=16):
+        self.frustum(radius, 0.0, height, pos, axis, yaw, pitch, roll, segments, caps=True)
+
+    def sphere(self, radius, pos, segments=12, scale=(1.0, 1.0, 1.0), yaw=0.0, pitch=0.0, roll=0.0):
+        nu, nv = max(6, segments), max(4, segments // 2)
+        verts, nrms = [], []
+        for i in range(nv + 1):
+            th = np.pi * i / nv
+            for j in range(nu):
+                ph = 2 * np.pi * j / nu
+                d = np.array([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)])
+                verts.append(d * radius * np.asarray(scale))
+                nn = d / np.asarray(scale)
+                nrms.append(nn / np.linalg.norm(nn))
+        verts, nrms = np.array(verts), np.array(nrms)
+        faces, normals = [], []
+        for i in range(nv):
+            for j in range(nu):
+                k = (j + 1) % nu
+                f = [i * nu + j, (i + 1) * nu + j, (i + 1) * nu + k, i * nu + k]
+                faces.append(f)
+                normals.append(nrms[f])
+        self._add(verts, faces, normals, self._R(yaw, pitch, roll), pos)
+
+    def segment(self, p0, p1, radius, segments=8, caps=True):
+        """Cylinder between two points."""
+        length, yaw, pitch = SiteBuilder._orient(p0, p1)
+        if length < 1e-6:
+            return
+        mid = tuple((a + c) / 2 for a, c in zip(p0, p1))
+        self.cyl(radius, length, mid, axis="X", yaw=yaw, pitch=pitch, segments=segments, caps=caps)
+
+    def beam(self, p0, p1, width, thickness, roll=0.0):
+        """Box between two points (long axis p0->p1)."""
+        length, yaw, pitch = SiteBuilder._orient(p0, p1)
+        if length < 1e-6:
+            return
+        mid = tuple((a + c) / 2 for a, c in zip(p0, p1))
+        self.box((length, width, thickness), mid, yaw=yaw, pitch=pitch, roll=roll)
+
+    # -- output ----------------------------------------------------------
+    def build(self) -> str | None:
+        if not self._faces:
+            return None
+        from pxr import UsdGeom, UsdPhysics, Vt
+
+        pts = np.concatenate(self._pts).astype(np.float32)
+        counts = np.array([len(f) for f in self._faces], dtype=np.int32)
+        idx = np.concatenate([np.asarray(f, dtype=np.int32) for f in self._faces])
+        nrm = np.concatenate(self._normals).astype(np.float32)
+        path = self.b._path(self.parent, self.name)
+        prim = prim_utils.create_prim(path, "Mesh")
+        mesh = UsdGeom.Mesh(prim)
+        mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(pts))
+        mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(counts))
+        mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(idx))
+        mesh.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(nrm))
+        mesh.SetNormalsInterpolation(UsdGeom.Tokens.faceVarying)
+        mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+        mesh.CreateExtentAttr(Vt.Vec3fArray.FromNumpy(np.stack([pts.min(0), pts.max(0)])))
+        bind_visual_material(path, f"{self.b.looks}/{self.material}")
+        if self.collide:
+            schemas.define_collision_properties(path, sim_utils.CollisionPropertiesCfg())
+            UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr(self.approx)
+            bind_physics_material(path, self.b.physics_material)
+        self._pts, self._faces, self._normals, self._n = [], [], [], 0
+        return path
+
+
+class Batches:
+    """Lazily creates one :class:`MeshBatch` per material: ``m = b.batches(g); m["rubber"].box(...); m.build()``."""
+
+    def __init__(self, builder: "SiteBuilder", parent: str, name: str = "mesh", collide=True, approx="none"):
+        self.b, self.parent, self.name, self.collide, self.approx = builder, parent, name, collide, approx
+        self._batches: dict[str, MeshBatch] = {}
+
+    def __getitem__(self, material: str) -> MeshBatch:
+        if material not in MATERIALS:
+            raise KeyError(f"unknown material '{material}'")
+        if material not in self._batches:
+            self._batches[material] = MeshBatch(self.b, self.parent, f"{self.name}_{material}", material,
+                                                self.collide, self.approx)
+        return self._batches[material]
+
+    def build(self) -> list[str]:
+        return [p for p in (mb.build() for mb in self._batches.values()) if p]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        if exc[0] is None:
+            self.build()

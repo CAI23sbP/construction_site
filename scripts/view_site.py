@@ -1,4 +1,4 @@
-"""View the construction site, optionally exporting it to a USD file.
+"""View the 50 m construction block (working tower crane, parked Jackal, walking workers); optional USD export.
 
 Usage:
     python scripts/view_site.py                       # open GUI
@@ -44,7 +44,7 @@ from construction_site.scenes import ConstructionSiteSceneCfg
 
 def main():
     sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1 / 120))
-    sim.set_camera_view(eye=(24.0, -26.0, 18.0), target=(0.0, 0.0, 3.0))
+    sim.set_camera_view(eye=(38.0, -42.0, 30.0), target=(2.0, 2.0, 4.0))
 
     scene_cfg = ConstructionSiteSceneCfg(num_envs=args_cli.num_envs)
     scene_cfg.site.spawn.dynamic_clutter = args_cli.dynamic_clutter
@@ -57,7 +57,10 @@ def main():
         people = ConstructionPeople()
 
     sim.reset()
-    print("[INFO] Construction site ready.", flush=True)
+    from construction_site.assets.crane import TowerCraneAnimator
+
+    crane = TowerCraneAnimator()
+    print(f"[INFO] Construction site ready ({len(crane.cranes)} tower crane(s)).", flush=True)
 
     if args_cli.export is not None:
         out = args_cli.export or os.path.join(CONSTRUCTION_SITE_DATA_DIR, "construction_site.usd")
@@ -71,8 +74,10 @@ def main():
         people.build_ui()
 
     while simulation_app.is_running():
+        scene.write_data_to_sim()  # zero wheel velocity targets keep the Jackal parked
         sim.step()
         scene.update(sim.get_physics_dt())
+        crane.update(sim.get_physics_dt())
         if people is not None:
             people.update(sim.get_physics_dt())
 

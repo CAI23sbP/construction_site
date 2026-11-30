@@ -1,0 +1,72 @@
+"""Extra materials for the buildings assets, merged into builder.MATERIALS.
+
+name: (diffuse rgb, roughness, metallic[, opacity])  -- names must not clash with other material files.
+"""
+
+MATERIALS = {
+    # masonry & finishes
+    "bld_brick_light": ((0.56, 0.25, 0.15), 0.9, 0.0),
+    "bld_brick_dark": ((0.33, 0.13, 0.09), 0.9, 0.0),
+    "bld_brick_old": ((0.40, 0.21, 0.16), 0.95, 0.0),
+    "bld_brick_brown": ((0.38, 0.22, 0.15), 0.9, 0.0),
+    "bld_mortar_old": ((0.52, 0.50, 0.46), 0.95, 0.0),
+    "bld_mortar_grey": ((0.38, 0.38, 0.37), 0.95, 0.0),
+    "bld_block_light": ((0.53, 0.53, 0.51), 0.95, 0.0),
+    "bld_granite": ((0.62, 0.60, 0.57), 0.5, 0.0),
+    "bld_granite_b": ((0.55, 0.54, 0.52), 0.5, 0.0),
+    "bld_granite_dark": ((0.30, 0.29, 0.29), 0.45, 0.0),
+    "bld_grout": ((0.45, 0.44, 0.42), 0.9, 0.0),
+    "bld_tile_beige": ((0.66, 0.55, 0.40), 0.4, 0.0),
+    "bld_tile_cream": ((0.74, 0.66, 0.52), 0.4, 0.0),
+    "bld_tile_white": ((0.86, 0.87, 0.86), 0.3, 0.0),
+    "bld_stucco_cream": ((0.80, 0.74, 0.61), 0.9, 0.0),
+    "bld_paint_grey": ((0.58, 0.59, 0.58), 0.85, 0.0),
+    "bld_paint_white": ((0.84, 0.84, 0.81), 0.8, 0.0),
+    "bld_plaster": ((0.68, 0.67, 0.64), 0.95, 0.0),
+    "bld_wallpaper": ((0.66, 0.58, 0.42), 0.9, 0.0),
+    "bld_wallpaper_b": ((0.45, 0.55, 0.52), 0.9, 0.0),
+    # roof & rooftop
+    "bld_roof_green": ((0.06, 0.30, 0.15), 0.5, 0.0),
+    "bld_roof_green_worn": ((0.16, 0.30, 0.20), 0.8, 0.0),
+    "bld_roof_blue": ((0.20, 0.36, 0.58), 0.5, 0.3),
+    "bld_tank_white": ((0.85, 0.86, 0.84), 0.5, 0.0),
+    "bld_stainless": ((0.72, 0.73, 0.74), 0.25, 0.9),
+    "bld_styro": ((0.92, 0.92, 0.90), 0.9, 0.0),
+    # windows, doors, metalwork
+    "bld_pvc_white": ((0.90, 0.90, 0.88), 0.4, 0.0),
+    "bld_alu": ((0.70, 0.71, 0.72), 0.35, 0.8),
+    "bld_alu_dark": ((0.20, 0.20, 0.21), 0.4, 0.7),
+    "bld_glass_frost": ((0.60, 0.66, 0.68), 0.3, 0.1),
+    "bld_curtain": ((0.60, 0.52, 0.40), 0.95, 0.0),
+    "bld_curtain_b": ((0.38, 0.45, 0.52), 0.95, 0.0),
+    "bld_gate_green": ((0.10, 0.32, 0.22), 0.5, 0.4),
+    "bld_gate_maroon": ((0.28, 0.06, 0.08), 0.5, 0.4),
+    "bld_gate_brown": ((0.30, 0.20, 0.13), 0.5, 0.4),
+    "bld_steel_door": ((0.50, 0.42, 0.33), 0.5, 0.4),
+    "bld_shutter": ((0.62, 0.63, 0.63), 0.45, 0.7),
+    "bld_shutter_line": ((0.36, 0.37, 0.38), 0.5, 0.7),
+    "bld_ac_white": ((0.86, 0.86, 0.83), 0.5, 0.1),
+    "bld_pvc_grey": ((0.55, 0.56, 0.56), 0.6, 0.0),
+    "bld_pipe_wrap": ((0.88, 0.88, 0.85), 0.8, 0.0),
+    "bld_lamp": ((1.0, 0.97, 0.88), 0.2, 0.0),
+    "bld_rust": ((0.40, 0.22, 0.12), 0.8, 0.3),
+    # plain signboards (no text)
+    "bld_sign_red": ((0.75, 0.10, 0.10), 0.4, 0.0),
+    "bld_sign_blue": ((0.08, 0.25, 0.60), 0.4, 0.0),
+    "bld_sign_orange": ((0.95, 0.50, 0.08), 0.4, 0.0),
+    "bld_sign_purple": ((0.40, 0.18, 0.50), 0.4, 0.0),
+    "bld_sign_teal": ((0.05, 0.50, 0.50), 0.4, 0.0),
+    "bld_sign_white": ((0.93, 0.93, 0.91), 0.4, 0.0),
+    "bld_awning_red": ((0.65, 0.12, 0.10), 0.9, 0.0),
+    "bld_awning_green": ((0.12, 0.42, 0.25), 0.9, 0.0),
+    # construction
+    "bld_alform": ((0.74, 0.75, 0.76), 0.35, 0.85),
+    "bld_form_face": ((0.50, 0.33, 0.16), 0.55, 0.0),
+    "bld_ply_used": ((0.58, 0.40, 0.20), 0.75, 0.0),
+    "bld_insulation": ((0.92, 0.93, 0.92), 0.9, 0.0),
+    "bld_plank": ((0.55, 0.57, 0.58), 0.5, 0.75),
+    "bld_mesh": ((0.35, 0.36, 0.38), 0.5, 0.6, 0.45),
+    # demolition
+    "bld_rubble": ((0.50, 0.48, 0.45), 1.0, 0.0),
+    "bld_dust": ((0.52, 0.49, 0.44), 1.0, 0.0),
+}

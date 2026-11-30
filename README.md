@@ -1,20 +1,29 @@
 # construction_site
 
-Procedural **30 m x 30 m** redevelopment-area construction site for Isaac Lab, built entirely from
-USD primitives + one height-field mesh (no external assets). Intended for wheeled mobile robots.
+Procedural **50 m x 50 m** Korean redevelopment block with a villa under construction, for Isaac Lab
+(Isaac Sim 4.5). Everything is generated from code; detail geometry is merged per material into a few
+meshes (`SiteBuilder.batches`), so the whole block is ~2.3k prims / ~0.5 M faces. Only the Jackal robot
+and the animated people are streamed from NVIDIA's public asset server.
+Intended for wheeled mobile robots.
 
-- **Villa (center)**: 5-storey RC villa under construction — 1F piloti parking (drive-in edge ramp),
-  2F brick + glazed windows, 3F brick (unglazed), 4F block infill, 5F euroform columns, shoring
-  props, roof-deck formwork + rebar mat; system scaffolding with dust netting (S + E faces),
-  material hoist (W face).
-- **Site**: EGI temporary fence with gate, site office container, toilet, water tank, 1-ton truck,
-  rebar bundles, brick/block/cement pallets, euroform/plywood/timber stacks, shoring props, jumbo bags,
-  sand pile, cones, drums, notice board.
-- **Street**: 2-lane road (centre line, parking bays, crosswalk), west alley, paver sidewalk with curb,
-  lowered crossings at the crosswalk and gate driveway, utility poles + wires, hydrant, bollards,
-  street trees, parked cars, ready-mix truck.
-- **Redevelopment lots** (N/E): rough terrain with soil mounds and a dug pit, rubble heaps,
-  remains of old houses, trees, mini excavator, informal dirt-lot parking.
+- **Villa (centre)**: 5-storey RC villa. 1F piloti parking with column guards and an edge ramp, red-brick
+  2F–4F with framed windows and security bars, and 5F formwork with column cages, slab rebar and shoring.
+  System scaffolding (S + E) has planks, toe boards, rails, braces and dust netting. The material hoist
+  is on the W face.
+- **Tower crane** (`assets/crane.py`): flat-top crane with a 24 m mast and 25 m jib, cab, counterweights,
+  winch, trolley and a hook with a rebar bundle. `TowerCraneAnimator` runs a continuous cycle: lift in the
+  rebar yard, slew, lower onto the 5F slab, return. The hook sways with slew and trolley acceleration.
+- **Site**: EGI fence with two gates (light gate 1, heavy gate 2 with a wheel wash).
+  - Office, toilet, hoist yard, material yard, front yard.
+  - Crane base, rebar processing yard, generator, distribution board, gas cage, skips.
+  - North earthworks: 20 t excavator, loaded dump truck, pit, stockpiles, rubble.
+- **Street & neighbourhood**: 2-lane road with parking bays and crosswalk, both sidewalks, west alley,
+  poles and wires. Across the street and around the site are shops, old red-brick houses and
+  half-demolished houses. There are also vacant lots, parked cars and a ready-mix truck.
+- **Robot**: Clearpath Jackal parked inside gate 1 (`robots.JACKAL_CFG`, wheel joints `*_wheel_joint`).
+  It does not move until you command wheel velocities.
+- **People** (`people.py`, omni.anim.people): 2 workers with hard hats and 1 without walk loops.
+  The GUI has a camera window: site view or a 3rd-person follow camera per worker.
 
 ## Install
 ```bash
@@ -24,16 +33,38 @@ pip install -e ~/construction_site/source/construction_site
 
 ## Run
 ```bash
-python ~/construction_site/scripts/view_site.py
-python ~/construction_site/scripts/view_site.py --headless --export   # -> source/construction_site/data/construction_site.usd
+python ~/construction_site/scripts/view_site.py                     # GUI: crane + workers + camera window
+python ~/construction_site/scripts/view_site.py --no_people
+python ~/construction_site/scripts/view_site.py --headless --export  # -> source/construction_site/data/construction_site.usd (static)
+python ~/construction_site/scripts/record_tour.py                    # captioned headless tour -> media/site_tour.mp4
+python ~/construction_site/scripts/check_site.py --out /tmp/check    # prims, lane check, crane, Jackal drift, renders
+python ~/construction_site/scripts/preview_assets.py --module construction_site.assets.vehicles --out /tmp/prev
 ```
+
+Measured on an RTX 5000 Ada laptop GPU (16 GB):
+
+| Item | Measured |
+|---|---|
+| Build time | about 11 s |
+| Peak VRAM | about 7.5 GB |
+| Peak RAM | about 6.7 GB |
+| Simulation speed | about 1.5x real time, rendering every step at 60 Hz |
 
 ## Use in your env
 ```python
-from construction_site.scenes import ConstructionSiteSceneCfg   # full scene (outer ground, site, lights)
+from construction_site.scenes import ConstructionSiteSceneCfg   # ground, site, Jackal, lights
 from construction_site.assets import ConstructionSiteCfg        # just the spawner
-from construction_site.assets.terrain import height_at          # ground height (site frame) for spawning robots
+from construction_site.assets.terrain import height_at          # ground height (site frame)
+from construction_site.assets.crane import TowerCraneAnimator   # call .update(dt) every step
 
 site = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Site", spawn=ConstructionSiteCfg(dynamic_clutter=True))
 ```
-Good robot spawn points (site frame): front yard `(5.5, -5.0)`, piloti `(1.0, 1.5)`, sidewalk `(-4.0, -7.9, 0.2)`.
+Call `scene.write_data_to_sim()` every step (keeps the Jackal's zero wheel-velocity targets applied).
+The Jackal settles about 5 cm during the first ~6 s after spawn and then stays put.
+
+Moving crane parts and people are visual only (no colliders). The crane base and mast collide.
+
+Good robot spawn points (site frame): front yard `(6.2, -4.6)`, piloti `(1.0, 1.5)`,
+sidewalk `(-4.0, -7.9, 0.2)`, east yard `(12.0, -2.0)`.
+
+Crane reference photos (Wikimedia Commons, CC0 / CC BY-SA) are in `references/crane/`.
