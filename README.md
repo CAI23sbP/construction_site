@@ -21,8 +21,18 @@ Intended for wheeled mobile robots.
   poles and wires. Across the street and around the site are shops, old red-brick houses and
   half-demolished houses. There are also vacant lots, parked cars and a ready-mix truck.
 - **Robot**: Clearpath Jackal parked inside gate 1 (`robots.JACKAL_CFG`, wheel joints `*_wheel_joint`).
-  It does not move until you command wheel velocities.
+  It does not move until you command wheel velocities. Onboard sensors from the stock USD: Bumblebee stereo
+  camera (left/right), SICK LMS1xx 2D lidar, IMU.
+- **Jackal camera window** (`robot_view.py`): the GUI shows the left stereo camera as RGB and
+  **semantic segmentation** side by side with a class legend. Classes are set by `semantics.label_scene()`
+  (ground, road, sidewalk, building, building_construction, scaffolding, crane, fence, pole, sign, barrier,
+  vegetation, car, truck, construction_vehicle, material, equipment, site_facility, rubble, person, **hard_hat**,
+  robot),
+  with fixed colours (`semantics.CLASS_COLORS`). The helmet is a separate mesh in the character assets, so
+  `hard_hat` is its own class (a worker without a helmet is all `person`). `--no_robot_view` turns it off; it costs one extra render
+  (GUI about 60 → 33 FPS, still 1.00x real time).
 - **People** (`people.py`, omni.anim.people): 2 workers with hard hats and 1 without walk loops.
+  The no-hat worker's asset ships a helmet; `Person(hard_hat=False)` hides that mesh.
   The GUI has a camera window: site view or a 3rd-person follow camera per worker.
 
 ## Install
@@ -35,6 +45,7 @@ pip install -e ~/construction_site/source/construction_site
 ```bash
 python ~/construction_site/scripts/view_site.py                     # GUI: crane + workers + camera window
 python ~/construction_site/scripts/view_site.py --no_people
+python ~/construction_site/scripts/view_site.py --headless --snapshot /tmp/snap --exit_after_snapshot  # Jackal RGB/seg PNGs
 python ~/construction_site/scripts/view_site.py --headless --export  # -> source/construction_site/data/construction_site.usd (static)
 python ~/construction_site/scripts/record_tour.py                    # captioned headless tour -> media/site_tour.mp4
 python ~/construction_site/scripts/check_site.py --out /tmp/check    # prims, lane check, crane, Jackal drift, renders

@@ -5,6 +5,7 @@ Three workers walk fixed loops through the cleared lanes of the site:
 * ``Worker_RedHat``    - hard hat (red),    front yard lane under the south scaffolding
 * ``Worker_YellowHat`` - hard hat (yellow), east material-yard walkway
 * ``Worker_NoHat``     - NO hard hat (PPE violation), west hoist yard -> front yard
+                         (its asset includes a helmet mesh, hidden via ``Person.hard_hat=False``)
 
 The extensions must be enabled when Kit starts (their USD schemas are registered only then)::
 
@@ -52,6 +53,14 @@ class Person:
     start: tuple[float, float]
     start_yaw: float  # degrees, about +z
     commands: list[str]  # omni.anim.people commands without the leading character name
+    hard_hat: bool = True  # False hides the asset's hard-hat mesh
+
+
+HARD_HAT_TOKEN = "hardhat"  # the character assets keep the helmet as its own mesh: .../opaque__plastic__hardhat*
+
+
+def hard_hat_meshes(root: Usd.Prim) -> list[Usd.Prim]:
+    return [m for m in Usd.PrimRange(root) if m.IsA(UsdGeom.Mesh) and HARD_HAT_TOKEN in m.GetName().lower()]
 
 
 PEOPLE = [
@@ -95,6 +104,7 @@ PEOPLE = [
             "GoTo -7.0 -3.6 0.0 _",
             "Idle 2",
         ],
+        hard_hat=False,  # the asset ships with a helmet; it is hidden
     ),
 ]
 
@@ -230,6 +240,14 @@ class ConstructionPeople:
             xf.ClearXformOpOrder()
             xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(p.start[0], p.start[1], 0.0))
             xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(_yaw_quat(p.start_yaw))
+            hats = hard_hat_meshes(root)
+            if not hats:
+                carb.log_warn(f"[people] no hard-hat mesh found in {p.asset}")
+            for hat in hats:
+                if p.hard_hat:
+                    UsdGeom.Imageable(hat).MakeVisible()
+                else:
+                    UsdGeom.Imageable(hat).MakeInvisible()
             skel = _find_typed(root, "SkelRoot")
             if skel is None:
                 raise RuntimeError(f"No SkelRoot in character asset {p.asset}")
@@ -279,11 +297,12 @@ class ConstructionPeople:
         if self._status is not None:
             self._status.text = f"Active: {camera_path}"
 
-    def build_ui(self):
+    def build_ui(self, extra_views: list[tuple[str, str]] | None = None):
+        """Camera switch window; ``extra_views`` adds (label, camera prim path) buttons, e.g. the Jackal camera."""
         import omni.ui as ui
 
         self._status = None
-        self._window = ui.Window("Construction Site Cameras", width=300, height=230)
+        self._window = ui.Window("Construction Site Cameras", width=300, height=230 + 36 * len(extra_views or []))
         with self._window.frame:
             with ui.VStack(spacing=6, height=0):
                 ui.Label("Viewport camera", height=20)
@@ -294,4 +313,6 @@ class ConstructionPeople:
                         height=30,
                         clicked_fn=lambda n=p.name: self.set_view(f"{CAMERAS_PRIM}/{n}"),
                     )
+                for label, path in extra_views or []:
+                    ui.Button(label, height=30, clicked_fn=lambda c=path: self.set_view(c))
                 self._status = ui.Label(f"Active: {SITE_VIEW_CAMERA}", height=20)

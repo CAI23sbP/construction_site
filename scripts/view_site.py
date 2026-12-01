@@ -8,7 +8,9 @@ Usage:
 
 With people enabled (default in GUI mode), three workers walk around the site and a
 "Construction Site Cameras" window switches the viewport between the site view and a
-third-person follow camera for each worker.
+third-person follow camera for each worker. A "Jackal Camera" window shows the robot's onboard stereo
+camera (left) as RGB and semantic segmentation side by side (--no_robot_view to skip; it costs one extra
+render per frame). The camera window also gets buttons to put either stereo camera in the main viewport.
 """
 
 import argparse
@@ -24,6 +26,9 @@ parser.add_argument("--physics_hz", type=float, default=60.0, help="Physics rate
 parser.add_argument("--max_substeps", type=int, default=4,
                     help="Max physics steps per rendered frame when rendering cannot keep up with real time.")
 parser.add_argument("--no_realtime", action="store_true", help="Run as fast as possible instead of real time.")
+parser.add_argument("--no_robot_view", action="store_true", help="Do not open the Jackal onboard camera window.")
+parser.add_argument("--snapshot", default=None, help="Save PNGs (main viewport, Jackal RGB/seg) here after 8 s.")
+parser.add_argument("--exit_after_snapshot", action="store_true")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 if not args_cli.no_people and args_cli.export is None:
@@ -32,8 +37,17 @@ if not args_cli.no_people and args_cli.export is None:
     args_cli.kit_args = (getattr(args_cli, "kit_args", "") or "") + (
         " --enable omni.kit.scripting --enable omni.anim.graph.core --enable omni.anim.people"
     )
+robot_view_on = not args_cli.no_robot_view and args_cli.export is None
+if robot_view_on and args_cli.headless:
+    args_cli.enable_cameras = True  # the Jackal camera is an Isaac Lab Camera sensor (RGB + segmentation)
 app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
+if robot_view_on and not args_cli.headless:
+    # The GUI experience already renders and ships Replicator, so only flag cameras as enabled (--enable_cameras
+    # would swap in isaaclab.python.rendering.kit).
+    import carb
+
+    carb.settings.get_settings().set_bool("/isaaclab/cameras_enabled", True)
 
 import os
 import time
@@ -45,6 +59,20 @@ from isaaclab.scene import InteractiveScene
 
 from construction_site import CONSTRUCTION_SITE_DATA_DIR
 from construction_site.scenes import ConstructionSiteSceneCfg
+
+
+def _snapshot(out_dir: str, robot_view=None):
+    from omni.kit.viewport.utility import capture_viewport_to_file, get_viewport_from_window_name
+
+    os.makedirs(out_dir, exist_ok=True)
+    for win, name in (("Viewport", "main"),):
+        vp = get_viewport_from_window_name(win)
+        if vp is not None:
+            capture_viewport_to_file(vp, os.path.join(out_dir, f"{name}.png"))
+            print(f"[INFO] snapshot {win} -> {out_dir}/{name}.png", flush=True)
+    if robot_view is not None:
+        labels = robot_view.save_png(out_dir)
+        print(f"[INFO] snapshot Jackal RGB/seg -> {out_dir}  classes: {labels}", flush=True)
 
 
 def main():
@@ -61,6 +89,14 @@ def main():
 
         people = ConstructionPeople()
 
+    robot_view = None
+    if not args_cli.no_robot_view and args_cli.export is None:
+        from construction_site.robot_view import JackalCameraViewer
+        from construction_site.semantics import label_scene
+
+        print(f"[INFO] semantic classes: {dict(label_scene())}", flush=True)
+        robot_view = JackalCameraViewer()  # must exist before sim.reset() so the sensor initialises
+
     sim.reset()
     from construction_site.assets.crane import TowerCraneAnimator
 
@@ -75,8 +111,13 @@ def main():
         # simulation_app.close() can hang in headless mode; nothing left to clean up here
         os._exit(0)
 
+    if robot_view is not None and not args_cli.headless:
+        robot_view.open_window()
     if people is not None and not args_cli.headless:
-        people.build_ui()
+        extra = []
+        if robot_view is not None:
+            extra = [(f"Jackal camera ({side}, main viewport)", path) for side, path in robot_view.paths.items()]
+        people.build_ui(extra_views=extra)
 
     # Real-time paced loop. Rendering (~10 ms/frame) dominates; a physics-only step costs ~2 ms. So each displayed
     # frame renders once, and when rendering falls behind real time, extra render-free physics steps catch up
@@ -98,6 +139,15 @@ def main():
             if people is not None:
                 people.update(dt)
             sim_t += dt
+        if robot_view is not None:
+            robot_view.update(dt * n)
+        if args_cli.snapshot and sim_t >= 8.0:
+            _snapshot(args_cli.snapshot, robot_view)
+            args_cli.snapshot = None
+            if args_cli.exit_after_snapshot:
+                for _ in range(5):  # let the async viewport capture finish
+                    simulation_app.update()
+                os._exit(0)
         stat_frames, stat_steps, stat_sim = stat_frames + 1, stat_steps + n, stat_sim + n * dt
         now = time.perf_counter()
         if now - stat_t >= 10.0:
